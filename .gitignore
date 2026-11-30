@@ -8,3 +8,5 @@ playwright-report/
 .DS_Store
 private/
 imports/
+/site/data/meals.json.lock/
+/site/data/.meals-*/

@@ -19,9 +19,11 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm test
+      - name: Validate meal JSON and run unit tests
+        run: npm test
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
+      - name: Test the static site under a subpath
+        run: npm run test:browser
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

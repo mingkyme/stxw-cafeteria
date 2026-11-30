@@ -13,7 +13,6 @@
     "import": "node scripts/import.mjs"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.0",
     "@playwright/test": "^1.65.1"
   }
 }
