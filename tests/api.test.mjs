@@ -1,44 +1,58 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { readdir, readFile } from 'node:fs/promises';
+import { fetchMeals } from '../site/api.mjs';
+import { validateMeals } from '../site/meals.mjs';
 
-export async function withServer(handler, action) {
-  const server = createServer(handler);
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  try { await action(`http://127.0.0.1:${server.address().port}`); }
-  finally { await new Promise(resolve => server.close(resolve)); }
-}
+const directory = new URL('../site/data/weeks/', import.meta.url);
+const row = {
+  meal_date: '2026-12-31', meal_type: 'lunch', corner: '테스트 코너',
+  menus: ['테스트 항목'], updated_at: '2026-12-28T00:00:00Z'
+};
 
-test('공개 REST는 읽기 전용으로 날짜·식당 필터를 전송하고 페이지를 모두 읽는다', async () => {
-  const { fetchMeals } = await import('../site/api.mjs');
-  let calls = 0;
-  await withServer((req, res) => {
-    calls++;
-    assert.equal(req.method, 'GET');
-    const url = new URL(req.url, 'http://local');
-    assert.equal(url.searchParams.get('cafeteria'), 'eq.stxw 타워 구내식당');
-    assert.deepEqual(url.searchParams.getAll('meal_date'), ['gte.2026-11-25', 'lte.2026-11-25']);
-    assert.equal(req.headers.apikey, 'public-test-key');
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify(calls === 1 ? [{meal_date:'2026-11-25', menus:['검증 전용']}] : []));
-  }, async url => {
-    const rows = await fetchMeals('2026-11-25', '2026-11-25', {url, key:'public-test-key', pageSize:1});
-    assert.equal(rows.length, 1);
-  });
-  assert.equal(calls, 2);
-});
-test('화면 취소 신호가 있어도 요청 제한시간을 적용한다', async () => {
-  const { fetchMeals } = await import('../site/api.mjs');
-  await withServer((req,res) => { setTimeout(()=>{res.setHeader('Content-Type','application/json');res.end('[]');},100); }, async url => {
-    await assert.rejects(fetchMeals('2026-11-25','2026-11-25',{url,key:'public-test-key',signal:new AbortController().signal,timeoutMs:10}), /네트워크/);
-  });
-});
-
-test('누락된 DB는 설치 안내, 네트워크/권한 실패는 오류이며 빈 식단으로 위장하지 않는다', async () => {
-  const { fetchMeals } = await import('../site/api.mjs');
-  for (const [status, body, expected] of [[404,{code:'PGRST205'}, /설정/], [401,{}, /연결/], [200,{}, /응답/]]) {
-    await withServer((req,res) => { res.writeHead(status, {'Content-Type':'application/json'}); res.end(JSON.stringify(body)); }, async url => {
-      await assert.rejects(fetchMeals('2026-11-25','2026-11-25',{url,key:'public-test-key'}), expected);
-    });
+test('committed weekly files contain valid, unique rows for their filename week', async () => {
+  const names = await readdir(directory);
+  assert(names.length > 0);
+  for (const name of names) {
+    assert.match(name, /^\d{4}-\d{2}-\d{2}\.json$/);
+    const rows = JSON.parse(await readFile(new URL(name, directory), 'utf8'));
+    validateMeals(rows, name.slice(0, -5));
   }
+});
+
+test('same-week reads share the pending request and use the default HTTP cache after it settles', async t => {
+  const response = Promise.withResolvers();
+  const fetch = t.mock.method(globalThis, 'fetch', () => response.promise);
+  const friday = { ...row, meal_date: '2027-01-01' };
+  const week = fetchMeals('2026-12-28', '2027-01-01');
+  const day = fetchMeals('2027-01-01', '2027-01-01');
+  assert.equal(fetch.mock.callCount(), 1);
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert(url.pathname.endsWith('/data/weeks/2026-12-28.json'));
+  assert.equal(url.search, '');
+  assert.equal(options.cache, undefined);
+  response.resolve(Response.json([row, friday]));
+  assert.deepEqual(await week, [row, friday]);
+  assert.deepEqual(await day, [friday]);
+
+  fetch.mock.mockImplementation(() => Promise.resolve(Response.json([row, friday])));
+  assert.deepEqual(await fetchMeals('2026-12-29', '2026-12-29'), []);
+  assert.equal(fetch.mock.callCount(), 2);
+  await assert.rejects(fetchMeals('2027-01-01', '2026-12-31'), /범위/);
+});
+
+test('404 is empty, while failed reads and invalid week data are errors that can be retried', async t => {
+  const read = () => fetchMeals('2026-12-31', '2026-12-31');
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
+  assert.deepEqual(await read(), []);
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 500 }));
+  await assert.rejects(read(), /식단 파일/);
+  fetch.mock.mockImplementation(async () => { throw new TypeError('offline'); });
+  await assert.rejects(read(), /네트워크/);
+  for (const body of ['{', '[]', JSON.stringify([row, row]), JSON.stringify([{ ...row, meal_date: '2027-01-04' }])]) {
+    fetch.mock.mockImplementation(async () => new Response(body));
+    await assert.rejects(read(), /데이터 형식/);
+  }
+  fetch.mock.mockImplementation(async () => Response.json([row]));
+  assert.deepEqual(await read(), [row]);
 });

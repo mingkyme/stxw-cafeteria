@@ -92,13 +92,10 @@ async function load() {
   container.replaceChildren(); container.classList.toggle('week',mode === 'week'); container.setAttribute('aria-busy','true');
   status.setAttribute('role','status'); status.textContent = '식단을 불러오는 중입니다…';
   try {
-    // A weekend is a known closure, independent of stored menus or DB availability.
+    // A weekend is a known closure, independent of stored menus or file availability.
     const weekend = dates.length === 1 && [0,6].includes(parseDate(selected).getUTCDay());
-    const rows = weekend ? [] : await fetchMeals(dates[0], dates.at(-1), {signal:current.signal});
+    const rows = weekend ? [] : await fetchMeals(dates[0], dates.at(-1));
     if (current.signal.aborted) return;
-    for (const row of rows) {
-      if (!dates.includes(row.meal_date) || row.meal_type !== 'lunch' || typeof row.corner !== 'string' || !Array.isArray(row.menus) || !row.menus.every(x => typeof x === 'string')) throw new Error('식단 데이터 형식을 확인할 수 없습니다. 운영자에게 문의해 주세요.');
-    }
     container.replaceChildren(...(mode === 'week' ? [drawWeek(dates,rows)] : dates.map(date => drawDay(date, rows.filter(row=>row.meal_date === date)))));
     status.textContent = '';
   } catch (error) {
