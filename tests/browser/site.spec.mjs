@@ -1,18 +1,14 @@
 import {test, expect} from '@playwright/test';
 
-const dataRoute = '**/data/meals.json';
+const dataRoute = '**/data/weeks/*.json';
 const timestamp = '2026-11-25T01:00:00Z';
-const outsideRange = JSON.stringify([{
-  meal_date: '2025-01-01', meal_type: 'lunch', corner: '검증용 코너',
-  menus: ['검증 전용 메뉴'], updated_at: timestamp
-}]);
 
 test('오늘·날짜·주간 읽기 전용 탐색과 빈 상태, 모바일 폭', async ({page}) => {
   await page.clock.install({time:new Date('2026-11-24T15:05:00Z')});
   const methods = [];
   await page.route(dataRoute, async route => {
     methods.push(route.request().method());
-    await route.fulfill({status:200,contentType:'application/json',body:outsideRange});
+    await route.fulfill({status:404});
   });
   await page.goto('./');
   await expect(page.getByRole('heading',{name:'stxw 타워 구내식당',exact:true})).toBeVisible();
@@ -47,12 +43,12 @@ test('확인된 점심 코너 표시, HTML 문자열은 실행하지 않는다',
   await expect(page.getByText('등록된 식단이 없습니다.',{exact:true})).toHaveCount(0);
 });
 
-test('식단 파일 누락·오프라인은 명확한 오류, 새로고침으로 복구한다', async ({page}) => {
+test('서버 오류·오프라인은 명확한 오류, 새로고침으로 복구한다', async ({page}) => {
   await page.clock.install({time:new Date('2026-11-24T15:05:00Z')});
   let state = 'setup';
   await page.route(dataRoute, async route => {
     if (state === 'offline') return route.abort('failed');
-    await route.fulfill({status:state==='setup'?404:200,contentType:'application/json',body:state==='setup'?'':outsideRange});
+    await route.fulfill({status:state==='setup'?500:404});
   });
   await page.goto('./');
   await expect(page.getByRole('alert')).toContainText('식단 파일');
@@ -66,7 +62,7 @@ test('식단 파일 누락·오프라인은 명확한 오류, 새로고침으로
 test('범위 밖 URL 날짜는 안전한 기본 날짜로 돌아간다', async ({page}) => {
   await page.clock.install({time:new Date('2026-11-24T15:05:00Z')});
   const errors=[]; page.on('pageerror', e => errors.push(e.message));
-  await page.route(dataRoute, route => route.fulfill({status:200,contentType:'application/json',body:outsideRange}));
+  await page.route(dataRoute, route => route.fulfill({status:404}));
   await page.goto('./?date=2000-01-01&view=week');
   await expect(page.getByLabel('기준 날짜')).toHaveValue('2026-11-25');
   await expect(page.locator('thead th[scope=col]')).toHaveCount(5);
@@ -161,10 +157,41 @@ for (const date of ['2026-11-28','2026-11-29']) {
 
 
 test('하위 경로에서 실제 공개 식단 파일을 읽는다', async ({page}) => {
-  const response = page.waitForResponse('**/site/data/meals.json');
+  const response = page.waitForResponse('**/site/data/weeks/2025-08-18.json');
   await page.goto('./?date=2025-08-21&view=date');
   expect((await response).ok()).toBe(true);
   await expect(page.locator('.corner h4')).toHaveText('기본');
   await expect(page.locator('.corner li').first()).toHaveText('흑미밥/백미밥');
   await expect(page.locator('.updated')).toContainText('22:14');
+});
+
+test('연말 날짜별·주간 전환은 진행 중인 월요일 파일 조회를 공유한다', async ({page}) => {
+  await page.clock.install({time:new Date('2026-12-31T15:05:00Z')});
+  const paths = [];
+  let finish;
+  const held = new Promise(resolve => { finish = resolve; });
+  await page.route(dataRoute, async route => {
+    const url = new URL(route.request().url());
+    paths.push(url.pathname + url.search);
+    if (!url.pathname.endsWith('/2026-12-28.json')) return route.fulfill({status:404});
+    await held;
+    await route.fulfill({json:[{
+      meal_date:'2027-01-01', meal_type:'lunch', corner:'검증용 코너',
+      menus:['연말 검증 메뉴'], updated_at:timestamp
+    }]});
+  });
+
+  const requested = page.waitForRequest(dataRoute);
+  await page.goto('./');
+  await requested;
+  await expect(page.getByLabel('기준 날짜')).toHaveValue('2027-01-01');
+  await page.getByRole('button',{name:'날짜별',exact:true}).click();
+  await page.getByRole('button',{name:'주간',exact:true}).click();
+  finish();
+  await expect(page.getByRole('table')).toContainText('연말 검증 메뉴');
+  expect(paths).toEqual(['/site/data/weeks/2026-12-28.json']);
+
+  await page.getByRole('button',{name:'다음 주'}).click();
+  await expect(page.getByText('미등록',{exact:true})).toHaveCount(5);
+  expect(paths).toEqual(['/site/data/weeks/2026-12-28.json','/site/data/weeks/2027-01-04.json']);
 });

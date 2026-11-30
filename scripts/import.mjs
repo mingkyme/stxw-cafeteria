@@ -1,10 +1,10 @@
-import { parseDate } from '../site/lib.mjs';
+import { parseDate, weekStart } from '../site/lib.mjs';
 import { mealKey, validateMeals } from '../site/meals.mjs';
 import { mkdir, mkdtemp, readFile, rename, rmdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
-const dataFile = fileURLToPath(new URL('../site/data/meals.json', import.meta.url));
+const weeksDirectory = fileURLToPath(new URL('../site/data/weeks', import.meta.url));
 
 function mergeMeals(existing, incoming, updatedAt) {
   const rows = new Map(existing.map(row => [mealKey(row), row]));
@@ -22,27 +22,47 @@ function mergeMeals(existing, incoming, updatedAt) {
   };
 }
 
-export async function importMeals(input, { filename = dataFile, apply = false, now = () => new Date() } = {}) {
-  const incoming = validateImport(input);
-  const update = async () => {
-    const existing = validateMeals(JSON.parse(await readFile(filename, 'utf8')));
-    const { changed, rows } = mergeMeals(existing, incoming, now().toISOString());
-    if (!apply || !changed) return changed;
+async function readWeek(filename, monday) {
+  try {
+    return validateMeals(JSON.parse(await readFile(filename, 'utf8')), monday);
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
 
-    validateMeals(rows);
-    const temp = await mkdtemp(join(dirname(filename), '.meals-'));
+export async function importMeals(input, { directory = weeksDirectory, apply = false, now = () => new Date() } = {}) {
+  const groups = Map.groupBy(validateImport(input), row => weekStart(row.meal_date));
+  const update = async () => {
+    const updatedAt = now().toISOString();
+    const changes = [];
+    let count = 0;
+    for (const [monday, incoming] of groups) {
+      const name = `${monday}.json`;
+      const existing = await readWeek(join(directory, name), monday);
+      const { changed, rows } = mergeMeals(existing, incoming, updatedAt);
+      if (!changed) continue;
+      changes.push({ name, rows: validateMeals(rows, monday) });
+      count += changed;
+    }
+    if (!apply || !count) return count;
+
+    const temp = await mkdtemp(join(directory, '.meals-'));
     try {
-      const candidate = join(temp, 'meals.json');
-      await writeFile(candidate, JSON.stringify(rows, null, 2) + '\n');
-      await rename(candidate, filename);
+      for (const { name, rows } of changes) {
+        await writeFile(join(temp, name), JSON.stringify(rows, null, 2) + '\n');
+      }
+      for (const { name } of changes) {
+        await rename(join(temp, name), join(directory, name));
+      }
     } finally {
       await rm(temp, { recursive: true, force: true });
     }
-    return changed;
+    return count;
   };
 
   if (!apply) return update();
-  const lock = `${filename}.lock`;
+  const lock = join(directory, '.import.lock');
   try {
     await mkdir(lock);
   } catch (error) {

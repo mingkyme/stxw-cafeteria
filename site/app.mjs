@@ -94,7 +94,7 @@ async function load() {
   try {
     // A weekend is a known closure, independent of stored menus or file availability.
     const weekend = dates.length === 1 && [0,6].includes(parseDate(selected).getUTCDay());
-    const rows = weekend ? [] : await fetchMeals(dates[0], dates.at(-1), {signal:current.signal});
+    const rows = weekend ? [] : await fetchMeals(dates[0], dates.at(-1));
     if (current.signal.aborted) return;
     container.replaceChildren(...(mode === 'week' ? [drawWeek(dates,rows)] : dates.map(date => drawDay(date, rows.filter(row=>row.meal_date === date)))));
     status.textContent = '';

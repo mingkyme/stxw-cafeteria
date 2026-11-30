@@ -9,8 +9,16 @@ export function shiftDate(value, days) {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+function daysSinceMonday(value) {
+  return (parseDate(value).getUTCDay() + 6) % 7;
+}
+
+export function weekStart(value) {
+  return shiftDate(value, -daysSinceMonday(value));
+}
+
 export function weekDates(value) {
-  const offset = (parseDate(value).getUTCDay() + 6) % 7;
+  const offset = daysSinceMonday(value);
   return Array.from({ length: 5 }, (_, i) => shiftDate(value, i - offset));
 }
 export function todayKST(now = new Date()) {
