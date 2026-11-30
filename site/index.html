@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f5f5ec">
-  <meta name="description" content="stxw 타워 구내식당의 점심 식단을 오늘, 날짜별, 주간으로 확인하세요.">
+  <meta name="description" content="stxw 타워 구내식당의 점심 식단을 주간으로 확인하세요.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'">
   <title>stxw 타워 구내식당</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
@@ -22,11 +22,14 @@
       </section>
       <section class="menu-section" aria-label="점심 식단 조회">
         <div class="section-top"><h2>점심 메뉴 <span>LUNCH</span></h2><p>한국 시간 · KST</p></div>
-        <div class="toolbar">
-          <div class="view-switch" role="group" aria-label="식단 보기 방식"><button id="today" type="button" aria-pressed="true">오늘</button><button id="date-view" type="button" aria-pressed="false">날짜별</button><button id="week" type="button" aria-pressed="false">주간</button></div>
-          <div class="date-control"><button id="prev" class="arrow" type="button" aria-label="이전 날짜">←</button><label for="date" class="sr-only">기준 날짜</label><input id="date" type="date" min="2000-01-07" max="2100-12-25" required><button id="next" class="arrow" type="button" aria-label="다음 날짜">→</button></div>
+        <div class="period-line">
+          <div class="week-control" role="group" aria-label="주간 탐색">
+            <button id="prev" class="arrow" type="button" aria-label="이전 주">←</button>
+            <h3 id="period"></h3>
+            <button id="next" class="arrow" type="button" aria-label="다음 주">→</button>
+          </div>
+          <button id="refresh" class="refresh" type="button">새로고침 ↻</button>
         </div>
-        <div class="period-line"><h3 id="period"></h3><button id="refresh" class="refresh" type="button">새로고침 ↻</button></div>
         <p id="status" role="status" aria-live="polite"></p>
         <div id="meals" class="meals" aria-busy="true"></div>
         <p class="notice">식단은 현장 사정에 따라 변경될 수 있습니다.<br class="mobile-break"> 등록되지 않은 날짜는 운영 여부를 확인해 주세요.</p>
